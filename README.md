@@ -1,20 +1,26 @@
-# agent-deck-releases
+# Agent Deck
 
-Release artifacts for [Agent Deck](https://github.com/zerry-lab/agent-deck) — a Tauri desktop app for managing multiple Claude Code and Codex CLI accounts on macOS.
+[Download the latest release](https://github.com/zerry-lab/agent-deck-releases/releases/latest) for macOS on Apple Silicon or Windows x64. This public repository distributes release packages. The source repository is private.
 
-The source repository is private. Built `.app` bundles are published here so they can be distributed via Homebrew tap (`zerry-lab/tap`).
+The macOS dashboard manages Claude Code and Codex logins, switches between saved accounts and displays usage and credit balances. The Windows helper keeps one Codex login in sync for the native CLI and desktop app.
 
-## What is it
+Both require a self-hosted `ad-server` URL and profile token. Use the same profile on trusted machines to share a vault. A profile token grants access to that entire vault. Keep it out of chats, issue reports and version control.
 
-Capture the OAuth credentials of any account you've already logged into via `claude` or `codex` CLI, save it under a memorable alias, and switch the "active" account in one click — no re-running `/login`. Includes:
+## Windows x64
 
-- Per-account usage gauges (5h + weekly) that match what claude.ai / chatgpt.com show
-- Auto-rotation when one account hits a threshold (e.g. switch off the 95% Pro account to a backup)
-- Auto-capture watchdog that mirrors any account you log into externally
-- Encrypted vault export / import for moving accounts between machines
-- Optional **Remote Server mode** (v0.3.0+) — point multiple Macs at a self-hosted `ad-server`; the server holds the vault and coordinates leases so two Macs can't fight over the same alias
+1. Download the ZIP ending in `_windows_x64.zip` and extract it into a permanent folder. Task Scheduler runs `ad-codex.exe` from there.
+2. Put the enabled Agent Deck connection file for your profile at `%USERPROFILE%\.agent-deck\remote.json`. Close the Codex CLI and desktop app before initial setup.
+3. In the extracted folder, run the following in PowerShell. Replace `work` with your Codex alias.
 
-## Install
+```powershell
+.\setup.ps1 -Alias work
+```
+
+If you previously copied this same login to Windows, back up your local authentication file privately and use `.\setup.ps1 -Alias work -AdoptExisting` instead. This removes the refresh token from the Windows copy. The helper checks for a newer session once a minute. It leaves token rotation to the existing Mac or server.
+
+This requires file-based storage and a shared Codex home. WSL uses a separate home by default. To stop syncing, run `.\setup.ps1 -Uninstall`. This removes the scheduled task and leaves your Codex files in place.
+
+## macOS
 
 Apple Silicon, macOS Sonoma or later.
 
@@ -35,62 +41,26 @@ or reinstall bypassing quarantine:
 HOMEBREW_CASK_OPTS=--no-quarantine brew reinstall --cask agent-deck
 ```
 
-## What it stores
+Open **Settings → Remote server**, enter the server URL and profile token, then select **Test** and **Connect Remote Server**. For Codex, open the capture dialog and wait until it prompts you to run `codex login`. If protection fails, close the dialog and retry.
 
-All app state lives under `~/.agent-deck/`:
+The server stores captured logins. The Mac stores connection settings in `~/.agent-deck/remote.json`. Switching changes the Claude Code Keychain item or the Codex file under `CODEX_HOME` (by default `~/.codex/auth.json`). Restart an existing Codex session when switching accounts.
 
-- `vault/{claude,codex}/<alias>/` — captured account snapshots (OAuth bundles in cleartext; same trust model as the macOS Keychain item these mirror)
-- `rotation.json`, `rotation_state.json` — auto-rotation config + history
-- `usage_history/`, `usage_latest/` — usage trend per (provider, alias)
-- `health.json` — last "Check now" result per account
-- `daemon.log`, `daemon.err` — LaunchAgent stdout/stderr (rotation daemon)
-- `remote.json`, `machine.json` — only present if Remote Server mode is enabled
+## macOS CLI
 
-The macOS Keychain item that `claude-code` writes (`Claude Code-credentials`) is what gets overwritten when you click Switch — that's the actual auth surface. `claude` re-reads it at the start of every turn, so switches take effect on the next message without needing to restart `claude`.
-
-## CLI
-
-The bundle ships an `ad` binary inside the `.app`. Click **Settings → CLI → Install CLI to PATH** to symlink it onto your `$PATH`. Then from any terminal:
+Select **Settings → CLI → Install CLI to PATH** to use the bundled `ad` command.
 
 ```bash
-ad list                       # captured accounts
-ad current                    # which alias is active per provider
-ad switch claude work         # switch active alias
-ad usage claude work          # fetch live usage
-ad capture claude work        # snapshot the currently logged-in claude account as "work"
-ad rotate --once              # run one rotation pass
-ad health                     # check all accounts
-ad export ./vault.json        # passphrase-encrypted backup
-ad import ./vault.json        # restore
+ad list
+ad current
+ad capture work --provider codex --login
+ad switch work --provider codex
+ad usage work --provider codex
+ad health
 ```
 
-## Auto-rotation daemon
+## Uninstall on macOS
 
-Settings → Daemon → Install registers a launchd LaunchAgent (`com.cyj.agent-deck.rotate`) that runs every 60 seconds, checks usage, and switches to the next account in your priority list when the active one crosses the configured threshold. Manual switches (the in-app button or `ad switch`) are honored for 30 minutes before the daemon will auto-rotate again, so it never fights you.
-
-## Remote Server mode (v0.3.0+)
-
-Optional — point the app at a self-hosted `ad-server` and the vault, switch logic, usage polling, rotation, and health all flow through HTTPS instead of the local disk. Useful when you have two or three Macs that should share the same set of accounts without each running its own keepalive (which would race over the OAuth refresh-token).
-
-Settings → **Remote Server (self-host)** → enter the URL + bearer token (minted on the server with `ad-server token mint`) → Activate. A blue banner confirms Remote mode is active and the local rotation daemon is auto-disabled. Disable to fall back to local mode at any time.
-
-The server is a separate Rust binary (`ad-server`) that you run yourself — there's no hosted service. Setup guide and systemd unit live in the source repo's `docs/server-deployment.md`.
-
-## Uninstall
-
-`brew uninstall --cask agent-deck` cleans up the app, the launchd LaunchAgent, and any CLI shim our installer placed on `$PATH`. Captured accounts and config (`~/.agent-deck/`) are intentionally preserved so reinstalling brings them back. To wipe everything including the vault:
-
-```bash
-brew uninstall --cask --zap agent-deck
-```
-
-If you uninstalled by dragging the .app to Trash instead of through brew, the LaunchAgent will keep firing every minute against a missing binary. To clean up manually:
-
-```bash
-launchctl unload ~/Library/LaunchAgents/com.cyj.agent-deck.rotate.plist
-rm ~/Library/LaunchAgents/com.cyj.agent-deck.rotate.plist
-rm -f /opt/homebrew/bin/ad /usr/local/bin/ad   # CLI shim, if it was installed
-```
+`brew uninstall --cask agent-deck` removes the app and CLI link. The local configuration in `~/.agent-deck/` is preserved. Add `--zap` only if you also intend to remove the local data. Neither command deletes the remote vault.
 
 ## Issues / requests
 
